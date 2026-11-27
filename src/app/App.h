@@ -61,6 +61,7 @@ public:
     bool Init(const Config& cfg);
     /// One frame: input -> simulation -> both canvases.
     void Frame(const AppInput& in, double dtMs);
+    void ShowMemoryFailure();
 
     Canvas Top, Bottom;
     bool QuitRequested = false;

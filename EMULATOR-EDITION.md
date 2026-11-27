@@ -1,4 +1,4 @@
-# Sims3DS Emulator Edition v0.1
+# Sims3DS Emulator Edition v0.2
 
 Experimental branch for Manic on iOS without JIT. Based on 1bb47534a1f27667d5517b2c06c783988bd5ee67. Original code remains MPL-2.0. No game data is included or changed.
 
@@ -6,4 +6,4 @@ Experimental branch for Manic on iOS without JIT. Based on 1bb47534a1f27667d5517
 - D-pad selection uses a defined 64-bit score instead of an invalid 32-bit shift.
 - Optional empty files in sdmc:/3ds/sims/: `mute-engine` (skip sound initialization), `static-map` (skip animated neighbourhood overlays), and `debug` (enable log.txt including frame, front-end, audio and present markers). Restart after changing a flag.
 - Keep the optimised Walls folder and back up saves. Start with both diagnostic flags and debug; try a small household, then re-enable each feature independently.
-- First build uses upstream 124 MB CIA mode and flat banner; the application heap remains capped at 96 MB. This is experimental, not hardware-tested.
+- v0.2 uses the upstream 96 MB legacy CIA mode instead of 64/124, with a separate title ID to avoid stale installed metadata. It also logs the APT model-query result, releases neighbourhood art before lot loading, and stops repeated frames after an uncaught allocation failure. All game content remains intact. Keep the old build and back up saves; both editions use the same external data directory. This is an experimental emulator build.

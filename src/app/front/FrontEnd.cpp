@@ -290,6 +290,11 @@ void FrontEnd::Frame(const AppInput& in, double dtMs, Canvas& top, Canvas& botto
     }
 }
 
+void FrontEnd::BeginLotLoading() {
+    _LotLoadKey.clear();
+    _Nhood->ReleaseArt(); // Free the map before allocating the loading screen and lot session.
+}
+
 void FrontEnd::EnteredLot() {
     RequestedLot = -1;
     _LotLoadKey.clear(); // FIX(sims) FB1: the next load starts its loading screen afresh

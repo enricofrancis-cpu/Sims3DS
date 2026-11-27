@@ -114,7 +114,7 @@ public:
     /// FIX(sims) FB1: the lot loader's current step (moves the loading screen's progress / label).
     void LotLoadStep(const std::string& step);
     void LotLoadDetail(const std::string& text) { _LotLoading.CurrentStep = text; }
-    void BeginLotLoading() { _LotLoadKey.clear(); }
+    void BeginLotLoading();
     /// Saves the neighbourhood (Options "Save"). Returns false with Error set on failure.
     bool SaveNeighbourhood();
 

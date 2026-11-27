@@ -208,7 +208,7 @@ int main(int argc, char** argv) {
     gfxInit(GSP_BGR8_OES, GSP_BGR8_OES, false);
     gfxSet3D(false);
     bool isNew3DS = false;
-    APT_CheckNew3DS(&isNew3DS);
+    Result new3dsResult = APT_CheckNew3DS(&isNew3DS);
     aptHook(&g_aptCookie, OnAptEvent, nullptr);
     // New 3DS ZL/ZR/C-stick: libctru's hidInit starts ir:rst itself and merges ZL/ZR into hidKeysHeld()
 
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
         muteEngine = true;
     }
     if (logSteps) {
-        printf("Emulator Edition v0.1 | mute-engine=%d\n", muteEngine ? 1 : 0);
+        printf("Emulator Edition v0.2 | APT_CheckNew3DS=%08lx | mute-engine=%d\n", (unsigned long)new3dsResult, muteEngine ? 1 : 0);
         fflush(stdout);
     }
     // sound: SoundData/, Music/ and the pack folders next to GameData (src/audio/README.md); silent without them
@@ -284,10 +284,16 @@ int main(int argc, char** argv) {
     double last = NowMs();
     bool wasTouching = false;
     double lastTrace = -5000.0;
+    bool memoryFailed = false;
     while (aptMainLoop() && !app->QuitRequested) {
         hidScanInput(); // also scans ir:rst on the New 3DS
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
+        if (memoryFailed) {
+            if (down & KEY_START) break;
+            gspWaitForVBlank();
+            continue;
+        }
         auto map = [](u32 k) {
             uint32_t r = 0;
             if (k & KEY_A) r |= BTN_A;
@@ -345,8 +351,10 @@ int main(int argc, char** argv) {
         try {
             app->Frame(in, dt);
         } catch (std::bad_alloc&) {
-            printf("frame: out of memory | %s\n", cfg.MemInfo().c_str());
+            memoryFailed = true; // Never repeat a partially completed frame/load after OOM.
+            printf("FATAL: frame out of memory; stopped retries | %s\n", cfg.MemInfo().c_str());
             fflush(stdout);
+            try { app->ShowMemoryFailure(); } catch (...) {}
         } catch (std::exception& e) {
             printf("frame: %s\n", e.what());
             fflush(stdout);

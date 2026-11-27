@@ -114,6 +114,10 @@ void App::StatusScreen(const std::string& title, const std::string& msg) {
     if (Present) Present();
 }
 
+void App::ShowMemoryFailure() {
+    StatusScreen("Out of memory", "The engine stopped to prevent repeated failed loads. START quits. Restart the game.");
+}
+
 bool App::Init(const Config& cfg) {
     _Cfg = cfg;
     InstallLoadHooks(); // TS1(sims): step log + loading progress (front/AppFlow.cpp)
