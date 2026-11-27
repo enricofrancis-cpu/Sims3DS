@@ -228,8 +228,18 @@ int main(int argc, char** argv) {
         fflush(stdout);
     }
 
+    // Optional diagnostic: skip audio entirely when the emulator cannot output it.
+    bool muteEngine = false;
+    if (FILE* flag = fopen("sdmc:/3ds/sims/mute-engine", "rb")) {
+        fclose(flag);
+        muteEngine = true;
+    }
+    if (logSteps) {
+        printf("Emulator Edition v0.1 | mute-engine=%d\n", muteEngine ? 1 : 0);
+        fflush(stdout);
+    }
     // sound: SoundData/, Music/ and the pack folders next to GameData (src/audio/README.md); silent without them
-    {
+    if (!muteEngine) {
         simaudio::GameAudio::Config acfg;
         acfg.DataRoot = DATA_ROOT;
         acfg.OutputRate = 32728;
@@ -273,6 +283,7 @@ int main(int argc, char** argv) {
     AppInput in;
     double last = NowMs();
     bool wasTouching = false;
+    double lastTrace = -5000.0;
     while (aptMainLoop() && !app->QuitRequested) {
         hidScanInput(); // also scans ir:rst on the New 3DS
         u32 down = hidKeysDown();
@@ -324,6 +335,13 @@ int main(int argc, char** argv) {
         double dt = now - last;
         last = now;
         if (dt > 250) dt = 250; // after a suspend (HOME menu / sleep)
+        const bool trace = logSteps && (in.Down || in.TouchDown || in.TouchUp || now - lastTrace >= 5000.0);
+        if (trace) {
+            lastTrace = now;
+            printf("emu: frame begin t=%.0f down=%08lx touch=%d/%d\n", now,
+                   (unsigned long)in.Down, (int)in.TouchDown, (int)in.TouchUp);
+            fflush(stdout);
+        }
         try {
             app->Frame(in, dt);
         } catch (std::bad_alloc&) {
@@ -333,7 +351,9 @@ int main(int argc, char** argv) {
             printf("frame: %s\n", e.what());
             fflush(stdout);
         }
+        if (trace) { printf("emu: frame returned; present begin\n"); fflush(stdout); }
         PresentFrame(*app);
+        if (trace) { printf("emu: present returned\n"); fflush(stdout); }
     }
     delete app;
     simaudio::GameAudio::Get().Shutdown();

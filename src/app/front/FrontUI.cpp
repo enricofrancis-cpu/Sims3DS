@@ -6,6 +6,7 @@
 // sims front end — see FrontUI.h. TS1(sims).
 #include "app/front/FrontUI.h"
 #include <algorithm>
+#include <vector>
 
 namespace simapp { namespace front {
 
@@ -14,6 +15,18 @@ void NineSlice(Canvas& dst, const Canvas& tile, const Rect& r, int b) {
     int tw = tile.Width, th = tile.Height;
     b = std::min(b, std::min(tw / 2, th / 2));
     b = std::min(b, std::min(r.W / 2, r.H / 2));
+    // Emulator Edition: compute horizontal source coordinates once per draw.
+    const int firstX = std::max(0, -r.X);
+    const int endX = std::min(r.W, dst.Width - r.X);
+    if (firstX >= endX) return;
+    std::vector<int> sampleX((size_t)(endX - firstX));
+    for (int x = firstX; x < endX; ++x) {
+        int sx;
+        if (x < b) sx = x;
+        else if (x >= r.W - b) sx = tw - (r.W - x);
+        else sx = b + (int)((int64_t)(x - b) * (tw - 2 * b) / std::max(1, r.W - 2 * b));
+        sampleX[(size_t)(x - firstX)] = sx;
+    }
     for (int y = 0; y < r.H; y++) {
         int dy = r.Y + y;
         if (dy < 0 || dy >= dst.Height) continue;
@@ -23,14 +36,8 @@ void NineSlice(Canvas& dst, const Canvas& tile, const Rect& r, int b) {
         else sy = b + (int)((int64_t)(y - b) * (th - 2 * b) / std::max(1, r.H - 2 * b));
         const uint32_t* row = &tile.Px[(size_t)sy * tw];
         uint32_t* out = &dst.Px[(size_t)dy * dst.Width];
-        for (int x = 0; x < r.W; x++) {
-            int dx = r.X + x;
-            if (dx < 0 || dx >= dst.Width) continue;
-            int sx;
-            if (x < b) sx = x;
-            else if (x >= r.W - b) sx = tw - (r.W - x);
-            else sx = b + (int)((int64_t)(x - b) * (tw - 2 * b) / std::max(1, r.W - 2 * b));
-            Canvas::BlendPx(out[dx], row[sx]);
+        for (int x = firstX; x < endX; ++x) {
+            Canvas::BlendPx(out[r.X + x], row[sampleX[(size_t)(x - firstX)]]);
         }
     }
 }

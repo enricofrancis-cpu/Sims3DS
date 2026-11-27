@@ -18,6 +18,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <limits>
+#include <vector>
 
 namespace simapp { namespace front {
 
@@ -27,6 +30,21 @@ static const float BS = 0.4f;   // touch screen scale of the 800x600 screens
 // 53x52 frames -> 27x26, the banner art 800x52 -> 320x26 (the map's own 0.4 would make it 21 px tall)
 static const float BTN = 0.5f;
 static const int BAR_H = 26;
+
+// Optional diagnostic: the baked map already contains the houses.
+static bool EmulatorStaticMap() {
+#ifdef __3DS__
+    static const bool enabled = []() {
+        FILE* f = std::fopen("sdmc:/3ds/sims/static-map", "rb");
+        if (!f) return false;
+        std::fclose(f);
+        return true;
+    }();
+    return enabled;
+#else
+    return false;
+#endif
+}
 
 // ======================================================================= spans (animation overlays)
 
@@ -614,16 +632,16 @@ void NeighbourhoodScreen::Frame(const AppInput& in, double dtMs, Canvas& top, Ca
             int cur = std::max(0, _Sel);
             auto& c = M.Lots[(size_t)cur];
             int cx = c.X + c.Thumb.Width / 2, cy = c.Y + c.Thumb.Height / 2;
-            int best = -1; long bestScore = 1L << 40;
+            int best = -1; int64_t bestScore = std::numeric_limits<int64_t>::max();
             for (int i = 0; i < (int)M.Lots.size(); i++) {
                 if (i == cur) continue;
                 auto& l = M.Lots[(size_t)i];
                 int dx = l.X + l.Thumb.Width / 2 - cx, dy = l.Y + l.Thumb.Height / 2 - cy;
                 bool okDir = ((in.Down & BTN_LEFT) && dx < -8) || ((in.Down & BTN_RIGHT) && dx > 8) || ((in.Down & BTN_UP) && dy < -8) || ((in.Down & BTN_DOWN) && dy > 8);
                 if (!okDir) continue;
-                long along = (in.Down & (BTN_LEFT | BTN_RIGHT)) ? std::abs(dx) : std::abs(dy);
-                long across = (in.Down & (BTN_LEFT | BTN_RIGHT)) ? std::abs(dy) : std::abs(dx);
-                long score = along + across * 2;
+                int64_t along = (in.Down & (BTN_LEFT | BTN_RIGHT)) ? std::abs(dx) : std::abs(dy);
+                int64_t across = (in.Down & (BTN_LEFT | BTN_RIGHT)) ? std::abs(dy) : std::abs(dx);
+                int64_t score = along + across * 2;
                 if (score < bestScore) { bestScore = score; best = i; }
             }
             if (best >= 0) { _Sel = best; _ManualCam = false; Sound("ui_nhood_rollover"); }
@@ -728,7 +746,7 @@ void NeighbourhoodScreen::DrawTop(Canvas& top) {
         if (sy < 0 || sy >= _MapTop.Height) continue;
         std::copy(_MapTop.Px.begin() + (size_t)sy * _MapTop.Width + cx, _MapTop.Px.begin() + (size_t)sy * _MapTop.Width + cx + top.Width, top.Px.begin() + (size_t)y * top.Width);
     }
-    if (!_AnimTop.empty()) {
+    if (!EmulatorStaticMap() && !_AnimTop.empty()) {
         // 1.0 neighbourhood deltas ping-pong; the wave loops cycle
         int n = (int)_AnimTop.size();
         int f = (int)(_Time / _AnimMs) % n;
@@ -797,19 +815,27 @@ void NeighbourhoodScreen::DrawBottom(Canvas& bottom) {
         return;
     }
     bottom.Blit(_MapBottom.Px.data(), _MapBottom.Width, _MapBottom.Height, 0, 0, false);
-    if (!_AnimBottom.empty()) {
+    if (!EmulatorStaticMap() && !_AnimBottom.empty()) {
         int f = (int)(_Time / _AnimMs) % (int)_AnimBottom.size();
         _AnimBottom[(size_t)f].Draw(bottom, 0, 0);
         // keep the lots in front: re-blit their scaled pictures where they overlap water spans
+        std::vector<int> sampleX;
         for (auto& l : M.Lots) {
             if (l.Thumb.Width == 0) continue;
             int x0 = (int)(l.X * BS), y0 = (int)(l.Y * BS), x1 = (int)((l.X + l.Thumb.Width) * BS), y1 = (int)((l.Y + l.Thumb.Height) * BS);
-            for (int y = std::max(0, y0); y < std::min(bottom.Height, y1); y++)
-                for (int x = std::max(0, x0); x < std::min(bottom.Width, x1); x++) {
-                    int px = (int)(x / BS) - l.X, py = (int)(y / BS) - l.Y;
+            const int left = std::max(0, x0), right = std::min(bottom.Width, x1);
+            const int upper = std::max(0, y0), lower = std::min(bottom.Height, y1);
+            if (left >= right || upper >= lower) continue;
+            sampleX.resize((size_t)(right - left));
+            for (int x = left; x < right; ++x) sampleX[(size_t)(x - left)] = (int)(x / BS) - l.X;
+            for (int y = upper; y < lower; ++y) {
+                const int py = (int)(y / BS) - l.Y;
+                for (int x = left; x < right; ++x) {
+                    int px = sampleX[(size_t)(x - left)];
                     if (px < 0 || py < 0 || px >= l.Thumb.Width || py >= l.Thumb.Height) continue;
                     if ((l.Thumb.Px[(size_t)py * l.Thumb.Width + px] >> 24) > 200) bottom.Px[(size_t)y * bottom.Width + x] = _MapBottom.Px[(size_t)y * _MapBottom.Width + x];
                 }
+            }
         }
     }
     // the top screen's view

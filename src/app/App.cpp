@@ -256,6 +256,9 @@ void App::Frame(const AppInput& inRaw, double dtMs) {
     // TS1(sims): the cheat console (app/ui/UICheatConsole.h) in the neighbourhood and on a lot
     bool chord = false;
     AppInput in = FilterChord(inRaw, chord);
+    static double lastEmuTrace = -5000.0;
+    const bool emuTrace = _Cfg.LogSteps && (in.Down || in.TouchDown || in.TouchUp || t0 - lastEmuTrace >= 5000.0);
+    if (emuTrace) lastEmuTrace = t0;
     bool cheatScreen = (_Mode == Mode::Front && _Front && _Front->CurrentState() == front::FrontEnd::State::Neighbourhood) || (_Mode == Mode::Live && _Lot);
     if (chord && cheatScreen) { if (Cheats.Open) Cheats.Close(); else OpenCheats(); }
     if (!cheatScreen && Cheats.Open) Cheats.Close();
@@ -276,7 +279,9 @@ void App::Frame(const AppInput& inRaw, double dtMs) {
             if ((in.TouchDown || (in.Down & BTN_A)) && _Front) { _Front->ReturnFromLot(-1, -1, false); _Mode = Mode::Front; }
             break;
         case Mode::Front:
+            if (emuTrace) { std::printf("emu: front begin\n"); std::fflush(stdout); }
             FrontFrame(in, dtMs);
+            if (emuTrace) { std::printf("emu: front returned (mode=%d)\n", (int)_Mode); std::fflush(stdout); }
             break;
         case Mode::Loading: {
             // the lot loading screen (front end: the house picture, or the expansion packs' taxi / bus / boat pictures)
@@ -323,7 +328,9 @@ void App::Frame(const AppInput& inRaw, double dtMs) {
             break;
     }
     if (Cheats.Open && (_Mode == Mode::Live || _Mode == Mode::Front)) Cheats.Draw(Top, _Time);
+    if (emuTrace) { std::printf("emu: audio begin\n"); std::fflush(stdout); }
     AudioFrame(dtMs);
+    if (emuTrace) { std::printf("emu: audio returned\n"); std::fflush(stdout); }
     Stats.Total = Now() - t0;
     // TS1(sims) hardware pass: a frame that blocked for over a second (a load without step lines, a stall) is named
     // in log.txt with the screen it happened on
