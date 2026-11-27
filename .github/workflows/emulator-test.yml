@@ -1,0 +1,63 @@
+name: Build Emulator Edition
+on:
+  push:
+    branches: [emulator-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITARM: /opt/devkitpro/devkitARM
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install devkitPro
+        run: |
+          set -euo pipefail
+          docker pull devkitpro/devkitarm:latest
+          sudo mkdir -p /opt/devkitpro
+          docker run --rm -v /opt/devkitpro:/out devkitpro/devkitarm:latest sh -c 'cp -a /opt/devkitpro/. /out/'
+          sudo chown -R "$USER" /opt/devkitpro
+          test -x /opt/devkitpro/devkitARM/bin/arm-none-eabi-g++
+          echo "/opt/devkitpro/devkitARM/bin:/opt/devkitpro/tools/bin" >> "$GITHUB_PATH"
+      - name: Install CIA packaging tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/bin" dl
+          T=$(gh api repos/3DSGuy/Project_CTR/releases --jq '[.[] | select(any(.assets[]; .name | test("makerom.*ubuntu.*x86_64")))][0].tag_name')
+          gh release download "$T" -R 3DSGuy/Project_CTR --pattern '*makerom*ubuntu*x86_64*.zip' -D dl/makerom
+          gh release download -R diasurgical/bannertool --pattern '*.zip' -D dl/bannertool
+          for z in dl/makerom/*.zip dl/bannertool/*.zip; do unzip -q -o "$z" -d "${z%.zip}"; done
+          cp "$(find dl/makerom -type f -name makerom | head -1)" "$HOME/bin/makerom"
+          cp "$(find dl/bannertool -type f -name bannertool -path '*linux*x86_64*' | head -1)" "$HOME/bin/bannertool"
+          chmod +x "$HOME/bin/makerom" "$HOME/bin/bannertool"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Compile and package
+        run: |
+          set -o pipefail
+          bash tools/release/make_release.sh emulator-v0.1 --flat-banner --cia-mem 124 2>&1 | tee build.log
+          test -s src/platform/3ds/sims.cia
+          unzip -t dist/Sims3DS-emulator-v0.1.zip
+          mkdir -p emulator-test-flags
+          touch emulator-test-flags/debug emulator-test-flags/static-map emulator-test-flags/mute-engine
+          sha256sum src/platform/3ds/sims.cia > CIA-SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sims3DS-Emulator-v0.1
+          path: |
+            dist/Sims3DS-emulator-v0.1.zip
+            src/platform/3ds/sims.cia
+            emulator-test-flags/
+            EMULATOR-EDITION.md
+            CIA-SHA256.txt
+            build.log
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-build-log
+          path: build.log
+          if-no-files-found: ignore
