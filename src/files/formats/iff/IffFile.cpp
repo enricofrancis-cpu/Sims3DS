@@ -264,7 +264,7 @@ std::string Label64(const uint8_t* p) { // as Read(): 64 bytes, trailing NULs tr
 struct RsmpEntry { std::string Type; uint32_t Offset; uint16_t ID, Flags; std::string Label; uint32_t Bound; };
 }
 
-void IffFile::ReadFromFile(const std::string& path, int64_t base, uint32_t length, bool deferHeavy, const char* onlyType)
+void IffFile::ReadFromFile(const std::string& path, int64_t base, uint32_t length, bool deferHeavy, const char* onlyType, const char* alsoType)
 {
     using FSO::Files::FilePool;
     std::string err;
@@ -272,17 +272,51 @@ void IffFile::ReadFromFile(const std::string& path, int64_t base, uint32_t lengt
         if (!FilePool::ReadAt(path, base + off, len, out, &err)) throw std::runtime_error("Could not read " + err);
         if (out.size() != len) throw std::runtime_error("IFF: short read in " + path);
     };
+    auto wanted = [&](const std::string& type) {
+        return !onlyType || type == onlyType || (alsoType && type == alsoType);
+    };
+    // A missing/unsupported resource map must not load an entire archive member
+    // when the caller asked for a few metadata chunks. Walk its chunk headers.
     auto fullRead = [&]() {
-        std::vector<uint8_t> all;
-        readAt(0, length, all);
-        Read(all);
+        if (!onlyType) {
+            std::vector<uint8_t> all;
+            readAt(0, length, all);
+            Read(all);
+            return;
+        }
+        if (length < 64) throw std::runtime_error("IFF: short header in " + path);
+        std::vector<uint8_t> header;
+        readAt(0, 64, header);
+        std::string ident(header.begin(), header.begin() + 60);
+        ident.erase(std::remove(ident.begin(), ident.end(), '\0'), ident.end());
+        if (ident != "IFF FILE 2.5:TYPE FOLLOWED BY SIZE JAMIE DOORNBOS & MAXIS 1" &&
+            ident != "IFF FILE 2.0:TYPE FOLLOWED BY SIZE JAMIE DOORNBOS & MAXIS 1")
+            throw std::runtime_error("Invalid iff file!");
+        std::vector<uint8_t> body;
+        for (uint32_t off = 64; (uint64_t)off + 76 <= length;) {
+            readAt(off, 76, header);
+            uint32_t size = BE32(header.data() + 4);
+            if (size < 76 || (uint64_t)off + size > length) break;
+            std::string type((const char*)header.data(), 4);
+            if (wanted(type) && CHUNK_TYPES().count(type)) {
+                auto* ch = AddReadChunk(type, BE16(header.data() + 8), BE16(header.data() + 10), Label64(header.data() + 12));
+                readAt(off + 76, size - 76, body);
+                ch->ChunkData.swap(body);
+                if (RETAIN_CHUNK_DATA) {
+                    ch->OriginalLabel = ch->ChunkLabel;
+                    ch->OriginalData = ch->ChunkData;
+                    ch->HasOriginalData = true;
+                }
+            }
+            off += size;
+        }
     };
     if (SourcePath.empty()) LiveSourced().push_back(this); // FIX(sims): see DetachSource
     SourcePath = path;
     const uint32_t HEAD = 16384;
     std::vector<uint8_t> head;
     readAt(0, length < HEAD ? length : HEAD, head);
-    if (head.size() < 64 + 76) { std::vector<uint8_t> all = head; Read(all); return; }
+    if (head.size() < 64 + 76) { fullRead(); return; }
     uint32_t rsmpOff = BE32(&head[60]);
     if (rsmpOff < 64 || (uint64_t)rsmpOff + 76 + 20 > length) { fullRead(); return; }
 
@@ -350,7 +384,7 @@ void IffFile::ReadFromFile(const std::string& path, int64_t base, uint32_t lengt
                               t == "DGRP" || t == "FWAV" || t == "TPRP" || t == "THMB");
     };
     if (onlyType != nullptr) {
-        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RsmpEntry& e) { return e.Type != onlyType; }), entries.end());
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RsmpEntry& e) { return !wanted(e.Type); }), entries.end());
         // FIX(sims) memory: heavy types stay deferred with onlyType too (work.iff "STR#" for the job dialog tokens kept
         // the raw bytes of every career's strings: 4 MB; now one seek + read per job looked up)
     }

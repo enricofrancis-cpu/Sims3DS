@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
         muteEngine = true;
     }
     if (logSteps) {
-        printf("Emulator Edition v0.2 | APT_CheckNew3DS=%08lx | mute-engine=%d\n", (unsigned long)new3dsResult, muteEngine ? 1 : 0);
+        printf("Emulator Edition v0.3 | APT_CheckNew3DS=%08lx | mute-engine=%d\n", (unsigned long)new3dsResult, muteEngine ? 1 : 0);
         fflush(stdout);
     }
     // sound: SoundData/, Music/ and the pack folders next to GameData (src/audio/README.md); silent without them

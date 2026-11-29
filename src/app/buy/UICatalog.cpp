@@ -14,6 +14,8 @@
 #include "content/model/WallFloor.h"
 #include "files/FAR1/FAR1Archive.h"
 #include "files/FilePool.h"
+#include "files/LoadProgress.h"
+#include <new>
 #include "files/formats/iff/IffFile.h"
 #include "files/formats/iff/chunks/BMP.h"
 #include "files/formats/iff/chunks/CTSS.h"
@@ -63,7 +65,7 @@ static bool ReadObjdChunks(const UICatalogElement& e, std::vector<uint8_t>& out)
     int64_t base = 0, len = 0;
     if (!ElementFile(e, path, base, len)) return false;
     FSO::Files::Formats::IFF::IffFile iff;
-    try { iff.ReadFromFile(path, base, (uint32_t)len, true, "OBJD"); } catch (...) { return false; }
+    try { iff.ReadFromFile(path, base, (uint32_t)len, true, "OBJD"); } catch (const std::bad_alloc&) { throw; } catch (...) { return false; }
     out.assign(64, 0);
     for (auto* c : iff.SilentListAll()) {
         if (c->ChunkType != "OBJD" || c->ChunkProcessed) continue;
@@ -138,7 +140,9 @@ void UICatalog::Scan() {
         files.insert({ r.FarIndex, name });
     }
     std::vector<uint8_t> bytes;
+    size_t done = 0;
     for (auto& f : files) {
+        FSO::Files::LoadProgress::Progress("catalog: object metadata", ++done, files.size());
         UICatalogElement probe; probe.FarIndex = f.first; probe.File = f.second;
         bytes.clear();
         if (!ReadObjdChunks(probe, bytes)) continue; // TS1(sims): OBJD chunks only
@@ -236,13 +240,17 @@ void UICatalog::AddSpecials() {
 void UICatalog::Init(const std::string& cacheDir) {
     if (_Ready) return;
     std::string path = cacheDir + "/catalog.cache";
+    FSO::Files::LoadProgress::Step("catalog: index");
     if (!LoadCache(path)) {
         Scan();
+        FSO::Files::LoadProgress::Step("catalog: write cache");
         SaveCache(path);
         printf("[catalog] scanned %zu catalogue objects -> %s\n", _Objects.size(), path.c_str());
     }
+    FSO::Files::LoadProgress::Step("catalog: build materials");
     AddSpecials();
     _Ready = true;
+    FSO::Files::LoadProgress::Step("catalog: ready");
 }
 
 // C# CatalogSorter: by price
@@ -331,6 +339,9 @@ const UICatalog::Details& UICatalog::GetDetails(const UICatalogElement& e) {
     uint64_t key = (e.Special == UICatalogElement::SpecialType::None) ? (uint64_t)e.GUID : (((uint64_t)e.Special << 32) | e.ResID);
     auto it = _Details.find(key);
     if (it != _Details.end()) return it->second;
+#ifdef __3DS__
+    TrimDetails(23); // bounded thumbnail cache, including while paging within a category
+#endif
     Details& d = _Details[key];
     _DetailOrder.push_back(key);
     d.Loaded = true;
@@ -344,7 +355,7 @@ const UICatalog::Details& UICatalog::GetDetails(const UICatalogElement& e) {
             int64_t base = 0, len = 0;
             if (!ElementFile(e, path, base, len)) break;
             IffFile iff;
-            try { iff.ReadFromFile(path, base, (uint32_t)len, true); } catch (...) { break; }
+            try { iff.ReadFromFile(path, base, (uint32_t)len, true, "CTSS", "BMP_"); } catch (...) { break; }
             Chunks::CTSS* ctss = nullptr;
             try { ctss = iff.Get<Chunks::CTSS>(e.CatalogStringsID); } catch (...) { ctss = nullptr; }
             if (ctss != nullptr) {

@@ -53,6 +53,9 @@ void UIBuyMode::Deactivate() {
     if (L->Holder->Holding) L->Holder->ClearSelected();
     Selection = -1;
     HandView = false;
+#ifdef __3DS__
+    UICatalog::Get().TrimDetails(0);
+#endif
 }
 
 void UIBuyMode::Refresh() {
